@@ -111,3 +111,59 @@ for (const n of [2, 4, 8]) {
     }
   });
 }
+
+test('objetivos: cada jogador recebe um, e os dos outros ficam secretos', () => {
+  const jogo = novoJogo(4);
+  for (const j of jogo.jogadores) {
+    assert.ok(j.objetivo?.tipo, 'todo jogador tem objetivo');
+    if (j.objetivo.tipo === 'eliminar') assert.notEqual(j.objetivo.alvo, j.id, 'ninguém elimina a si mesmo');
+    const p = J.progressoObjetivo(jogo, j.id);
+    assert.ok(p.texto && p.meta > 0 && !p.cumprido);
+  }
+  const visto = J.estadoPublico(jogo, 'p0');
+  assert.ok(visto.jogadores.find((j) => j.id === 'p0').objetivo.tipo);
+  for (const j of visto.jogadores.filter((j) => j.id !== 'p0')) assert.equal(j.objetivo.tipo, undefined);
+});
+
+test('objetivos de regiões nunca são mais fáceis que o começo do jogo', () => {
+  for (const n of [2, 3, 4, 6, 8]) for (let s = 1; s <= 20; s++) {
+    const jogo = novoJogo(n, s);
+    for (const j of jogo.jogadores) {
+      if (j.objetivo.tipo !== 'regioes') continue;
+      assert.ok(j.objetivo.quantidade > mapa.regioes.length / n + 5, `${n} jogadores: ${j.objetivo.quantidade}`);
+    }
+  }
+});
+
+test('cumprir o objetivo vence na hora', () => {
+  const jogo = novoJogo(3);
+  const eu = J.jogadorDaVez(jogo);
+  eu.objetivo = { tipo: 'cidades', quantidade: 2 };
+  eu.recursos = { comida: 999, ouro: 999, madeira: 999, ferro: 999 };
+  const outra = Object.keys(jogo.regioes).find((r) => jogo.regioes[r].dono === eu.id && !jogo.regioes[r].construcoes.includes('cidade'));
+  // a vitória é conferida logo após a ação
+  J.executarAcao(jogo, eu.id, { tipo: 'construir', regiao: outra, construcao: 'cidade' });
+  assert.equal(jogo.fase, 'fim');
+  assert.equal(jogo.vencedor, eu.id);
+  assert.match(jogo.motivo, /objetivo/);
+});
+
+test('recrutas: infantaria grátis na capital no início do turno', () => {
+  const jogo = novoJogo(2);
+  const outro = jogo.jogadores[1];
+  const antes = jogo.regioes[outro.capital].unidades.infantaria;
+  const eu = J.jogadorDaVez(jogo);
+  for (let i = 0; i < 3; i++) J.avancarEtapa(jogo, eu.id);
+  assert.equal(jogo.regioes[outro.capital].unidades.infantaria, antes + J.recrutasPorTurno(jogo, outro.id));
+});
+
+test('limite de rodadas: termina por pontos', () => {
+  const jogo = J.criarJogo({ mapa, config: { limiteRodadas: 2, objetivos: false } });
+  for (let i = 0; i < 3; i++) J.adicionarJogador(jogo, { id: `p${i}`, nome: `J${i}` });
+  J.iniciarJogo(jogo, rngSemente(5));
+  let guarda = 0;
+  while (jogo.fase === 'jogando' && guarda++ < 20) J.encerrarTurno(jogo, J.jogadorDaVez(jogo).id);
+  assert.equal(jogo.fase, 'fim');
+  assert.match(jogo.motivo, /pontos/);
+  assert.equal(guarda, 6, '2 rodadas x 3 jogadores');
+});

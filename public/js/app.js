@@ -2,7 +2,7 @@
 // APP — conecta ao servidor, troca de telas e desenha a interface.
 // =============================================================
 import { RECURSOS, RECURSO_INFO, UNIDADES, TIPOS_UNIDADE, CONSTRUCOES, TERRENOS, ETAPAS, ETAPA_INFO } from '/shared/regras.js';
-import { indexarMapa, calcularRenda, rendaDaRegiao, bonusDefesa, totalUnidades } from '/shared/jogo.js';
+import { indexarMapa, calcularRenda, rendaDaRegiao, bonusDefesa, totalUnidades, progressoObjetivo, descreverObjetivo, pontuacao, recrutasPorTurno, metaDominacao } from '/shared/jogo.js';
 import { criarMapa } from './mapa.js';
 
 const $ = (s) => document.querySelector(s);
@@ -126,6 +126,7 @@ function aplicarEstado(s) {
   if (!mapaUI) iniciarMapaUI();
   notificar();
   desenharJogo();
+  if (fase === 'jogando') mostrarObjetivoInicial();
   if (fase === 'fim' && !st.fimVisto) { st.fimVisto = true; mostrarFim(); }
 }
 
@@ -146,6 +147,8 @@ function desenharLobby() {
   $('#lobby-aguarde').classList.toggle('oculto', souHost);
   $('#cfg-vitoria').value = String(jogo.config.vitoriaPct);
   $('#cfg-tempo').value = String(jogo.config.tempoTurno);
+  $('#cfg-rodadas').value = String(jogo.config.limiteRodadas);
+  $('#cfg-objetivos').checked = !!jogo.config.objetivos;
   $('#btn-iniciar').disabled = jogo.jogadores.length < 2;
   $('#btn-iniciar').textContent = jogo.jogadores.length < 2 ? 'Precisa de pelo menos 2 jogadores' : 'Iniciar partida';
   $('#btn-bot').disabled = jogo.jogadores.length >= jogo.config.maxJogadores;
@@ -153,8 +156,11 @@ function desenharLobby() {
 $('#lobby-jogadores').onclick = (e) => { const id = e.target.dataset.remover; if (id) enviar('sala:remover', { jogadorId: id }); };
 $('#btn-bot').onclick = () => enviar('sala:bot');
 $('#btn-iniciar').onclick = () => enviar('sala:iniciar');
-$('#cfg-vitoria').onchange = $('#cfg-tempo').onchange = () =>
-  enviar('sala:config', { vitoriaPct: $('#cfg-vitoria').value, tempoTurno: $('#cfg-tempo').value });
+$('#cfg-vitoria').onchange = $('#cfg-tempo').onchange = $('#cfg-rodadas').onchange = $('#cfg-objetivos').onchange = () =>
+  enviar('sala:config', {
+    vitoriaPct: $('#cfg-vitoria').value, tempoTurno: $('#cfg-tempo').value,
+    limiteRodadas: $('#cfg-rodadas').value, objetivos: $('#cfg-objetivos').checked,
+  });
 $('#btn-sair-lobby').onclick = () => voltarAoInicio();
 $('#btn-copiar').onclick = async () => {
   const link = `${location.origin}/?sala=${st.sala.codigo}`;
@@ -230,6 +236,7 @@ function desenharBarra() {
   if (jogo.fase === 'jogando' && vez) {
     $('#turno-info').innerHTML = `<span class="ponto" style="background:${vez.cor}"></span>
       <span>${vez.id === st.eu ? 'Sua vez' : esc(vez.nome)}</span>
+      <span class="rodada">R${jogo.turno.rodada}${jogo.config.limiteRodadas ? `/${jogo.config.limiteRodadas}` : ''}</span>
       <span class="etapas">${ETAPAS.map((e) => `<span class="${e === etapa() ? 'atual' : ''}">${ETAPA_INFO[e].nome}</span>`).join('')}</span>`;
   } else $('#turno-info').textContent = 'Fim de jogo';
   const btn = $('#btn-avancar');
@@ -259,6 +266,30 @@ setInterval(() => {
   el.classList.toggle('urgente', s <= 15);
 }, 250);
 
+// ---------- objetivo secreto ----------
+function caixaObjetivo(j) {
+  if (!j.objetivo) return '';
+  const p = progressoObjetivo(jogoLocal(), j.id);
+  return `<div class="caixa objetivo"><h4>🎯 Seu objetivo secreto</h4>
+    <div class="titulo-objetivo">${esc(p.texto)}</div>
+    <div class="barra-progresso"><span style="width:${Math.round(p.pct * 100)}%"></span></div>
+    <div class="custo">${p.detalhe ? esc(p.detalhe) : `${p.atual} / ${p.meta}`}${j.objetivo.substituiu ? ' · objetivo trocado (o alvo saiu do jogo)' : ''}</div>
+  </div>`;
+}
+
+function mostrarObjetivoInicial() {
+  const j = eu();
+  if (!j?.objetivo || st.objetivoMostrado === st.sala.codigo) return;
+  st.objetivoMostrado = st.sala.codigo;
+  const jogo = st.sala.jogo;
+  abrirModal(`<h2>🎯 Sua missão</h2>
+    <p class="custo">Só você conhece este objetivo. Cumpra antes dos outros para vencer na hora!</p>
+    ${caixaObjetivo(j)}
+    <p class="custo">Também vence quem dominar ${Math.round(metaDominacao(jogoLocal()) * 100)}% do mapa${jogo.config.limiteRodadas ? `, ou quem tiver mais pontos ao fim da rodada ${jogo.config.limiteRodadas}` : ''}.</p>
+    <div class="botoes-modal"><button class="btn btn-ouro" id="m-ok-obj">Entendido!</button></div>`);
+  $('#m-ok-obj').onclick = fecharModal;
+}
+
 // ---------- painel: região ----------
 function desenharRegiao() {
   const caixa = $('#aba-regiao');
@@ -269,14 +300,16 @@ function desenharRegiao() {
     const minhas = Object.entries(jogo.regioes).filter(([, r]) => r.dono === st.eu);
     const renda = j ? calcularRenda(jogoLocal(), j.id) : null;
     caixa.innerHTML = `
+      ${j ? caixaObjetivo(j) : ''}
       <p class="vazio">Toque numa região do mapa para ver detalhes e agir.</p>
-      ${j ? `<div class="caixa"><h4>Seu império</h4>
+      ${j ? `<div class="caixa"><h4>Seu império · ${pontuacao(jogoLocal(), j.id).total} pontos</h4>
         <div class="chips">
           <span class="chip">🗺️ ${minhas.length} regiões</span>
           <span class="chip">🏙️ ${minhas.filter(([, r]) => r.construcoes.includes('cidade')).length} cidade(s)</span>
           <span class="chip">⚔️ ${minhas.reduce((s, [, r]) => s + totalUnidades(r.unidades), 0)} unidades</span>
         </div>
         <div class="custo">Renda por turno: ${fmtProd(renda.bruta)}</div>
+        <div class="custo">📯 Recrutas grátis: +${recrutasPorTurno(jogoLocal(), j.id)} infantaria por turno na capital (1 a cada 3 regiões)</div>
         <div class="custo">Manutenção do exército (cada região alimenta 1 tropa de graça): ${Object.entries(renda.manutencao).filter(([, v]) => v).map(([k, v]) => `${RECURSO_INFO[k].icone}-${v}`).join(' ') || '—'}</div>
         ${renda.continentes.length ? `<div class="custo">Continentes dominados: ${renda.continentes.map((c) => mapa.continentes.find((x) => x.id === c).nome).join(', ')}</div>` : ''}
         ${j.capital ? `<button class="btn btn-fantasma" id="btn-ir-capital">👑 Ir para a capital</button>` : '<div class="custo">⚠️ Você perdeu sua capital.</div>'}
@@ -323,7 +356,7 @@ function desenharRegiao() {
     html += `<div class="caixa"><h4>Construir</h4>${obras.map(([k, c]) => `
       <div class="item-acao">
         <div class="info"><div class="titulo">${c.icone} ${c.nome}</div>
-          <div class="custo">${fmtCusto(c.custo, 1, j.recursos)} → ${fmtProd(c.producao)}${c.recruta ? ' · permite recrutar' : ''}${c.defesa ? ` · defesa +${c.defesa}` : ''}</div></div>
+          <div class="custo">${fmtCusto(c.custo, 1, j.recursos)}${Object.keys(c.producao).length ? ` → ${fmtProd(c.producao)}` : ''}${c.recruta ? ' · permite recrutar' : ''}${c.defesa ? ` · defesa +${c.defesa}` : ''}</div></div>
         <button class="btn" data-construir="${k}" ${pode(j.recursos, c.custo) ? '' : 'disabled'}>Construir</button>
       </div>`).join('') || '<p class="vazio">Nada mais para construir aqui.</p>'}</div>`;
   }
@@ -478,14 +511,15 @@ function desenharJogadores() {
   const jogo = st.sala.jogo;
   const vez = daVez();
   const total = mapa.regioes.length;
-  $('#aba-jogadores').innerHTML = `<p class="custo">Vitória: dominar ${Math.round(jogo.config.vitoriaPct * 100)}% do mapa (${Math.ceil(jogo.config.vitoriaPct * total)} regiões) ou ser o último de pé.</p>` +
+  const meta = metaDominacao(jogoLocal());
+  $('#aba-jogadores').innerHTML = `<p class="custo">Como vencer: 🎯 cumprir seu objetivo secreto, dominar ${Math.round(meta * 100)}% do mapa (${Math.ceil(meta * total)} regiões), ser o último de pé${jogo.config.limiteRodadas ? ` ou ter mais pontos ao fim da rodada ${jogo.config.limiteRodadas}` : ''}.</p>` +
     jogo.jogadores.map((j) => {
       const regs = Object.values(jogo.regioes).filter((r) => r.dono === j.id);
       const tropas = regs.reduce((s, r) => s + totalUnidades(r.unidades), 0);
       return `<div class="jogador-linha ${vez?.id === j.id ? 'davez' : ''} ${j.vivo ? '' : 'morto'}">
         <span class="ponto" style="background:${j.cor}"></span>
         <span class="nome">${esc(j.nome)}${j.id === st.eu ? ' (você)' : ''} ${j.bot ? '🤖' : j.conectado ? '' : '📴'}</span>
-        <span class="stats">🗺️ ${regs.length} · ⚔️ ${tropas}<br>${j.capital ? '👑 capital' : 'sem capital'}</span>
+        <span class="stats">⭐ ${pontuacao(jogoLocal(), j.id).total} pts · 🗺️ ${regs.length} · ⚔️ ${tropas}<br>${j.capital ? '👑 capital' : 'sem capital'}${j.objetivo && j.id !== st.eu ? ' · 🎯 secreto' : ''}</span>
       </div>`;
     }).join('') +
     `<button class="btn btn-fantasma pequeno" id="btn-desistir">🏳️ Desistir da partida</button>`;
@@ -537,11 +571,13 @@ $('#alca').onclick = () => {
 function mostrarFim() {
   const jogo = st.sala.jogo;
   const v = jogo.jogadores.find((j) => j.id === jogo.vencedor);
-  const ranking = [...jogo.jogadores].map((j) => ({ j, n: Object.values(jogo.regioes).filter((r) => r.dono === j.id).length })).sort((a, b) => b.n - a.n);
+  const ranking = [...jogo.jogadores].map((j) => ({ j, p: pontuacao(jogoLocal(), j.id).total })).sort((a, b) => (b.j.id === jogo.vencedor) - (a.j.id === jogo.vencedor) || b.p - a.p);
   abrirModal(`
     <h2>🏆 Fim de jogo</h2>
     <div class="resultado ${v?.id === st.eu ? 'vitoria' : 'derrota'}">${v?.id === st.eu ? 'Você venceu!' : `${esc(v?.nome)} venceu!`}</div>
-    ${ranking.map(({ j, n }, i) => `<div class="jogador-linha"><b>${i + 1}º</b><span class="ponto" style="background:${j.cor}"></span><span class="nome">${esc(j.nome)}</span><span class="stats">${n} regiões</span></div>`).join('')}
+    <p class="custo" style="text-align:center">${esc(jogo.motivo || '')}</p>
+    ${ranking.map(({ j, p }, i) => `<div class="jogador-linha"><b>${i + 1}º</b><span class="ponto" style="background:${j.cor}"></span>
+      <span class="nome">${esc(j.nome)}${j.objetivo ? `<br><small class="custo">🎯 ${esc(descreverObjetivo(jogoLocal(), j.objetivo))}</small>` : ''}</span><span class="stats">⭐ ${p} pts</span></div>`).join('')}
     <div class="botoes-modal"><button class="btn btn-fantasma" id="m-ver">Ver mapa</button><button class="btn btn-ouro" id="m-novo">Nova partida</button></div>`);
   $('#m-ver').onclick = fecharModal;
   $('#m-novo').onclick = voltarAoInicio;

@@ -29,6 +29,10 @@ export function jogarTurnoBot(jogo, rng = Math.random) {
     const alvo = minhas().find((r) => !jogo.regioes[r.id].construcoes.includes('cidade'));
     if (alvo) tentar({ tipo: 'construir', regiao: alvo.id, construcao: 'cidade' });
   }
+  // ferro sobrando vira muralha nas cidades de fronteira
+  for (const c of cidades.filter(fronteira)) {
+    if (podePagar(eu.recursos, CONSTRUCOES.muralha.custo) && eu.recursos.ferro > 120) tentar({ tipo: 'construir', regiao: c.id, construcao: 'muralha' });
+  }
   const onde = cidades.find(fronteira) || cidades[0];
   if (onde) {
     for (const t of ['artilharia', 'cavalaria', 'infantaria']) {

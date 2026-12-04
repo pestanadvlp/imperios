@@ -92,12 +92,14 @@ export class Salas {
   }
 
   // ---------- lobby (só o anfitrião) ----------
-  configurar(socket, { vitoriaPct, tempoTurno }) {
+  configurar(socket, { vitoriaPct, tempoTurno, limiteRodadas, objetivos }) {
     const { sala } = this._contextoHost(socket);
     if (sala.jogo.fase !== 'lobby') throw new Error('A partida já começou.');
-    const v = Number(vitoriaPct), t = Number(tempoTurno);
+    const v = Number(vitoriaPct), t = Number(tempoTurno), l = Number(limiteRodadas);
     if (v >= 0.3 && v <= 1) sala.jogo.config.vitoriaPct = v;
     if (t === 0 || (t >= 30 && t <= 600)) sala.jogo.config.tempoTurno = t;
+    if (l === 0 || (l >= 5 && l <= 100)) sala.jogo.config.limiteRodadas = l;
+    if (typeof objetivos === 'boolean') sala.jogo.config.objetivos = objetivos;
     this._enviar(sala);
   }
 
@@ -214,14 +216,12 @@ export class Salas {
   }
 
   _enviar(sala) {
-    this.io.to(sala.codigo).emit('estado', {
-      codigo: sala.codigo,
-      hostId: sala.hostId,
-      prazo: sala.prazo,
-      agora: Date.now(),
-      chat: sala.chat.slice(-30),
-      jogo: J.estadoPublico(sala.jogo),
-    });
+    const base = { codigo: sala.codigo, hostId: sala.hostId, prazo: sala.prazo, agora: Date.now(), chat: sala.chat.slice(-30) };
+    // cada jogador recebe o estado com só o SEU objetivo visível
+    for (const sid of this.io.sockets.adapter.rooms.get(sala.codigo) || []) {
+      const s = this.io.sockets.sockets.get(sid);
+      if (s) s.emit('estado', { ...base, jogo: J.estadoPublico(sala.jogo, s.data?.jogadorId) });
+    }
   }
 
   _talvezLimpar(sala) {

@@ -7,7 +7,7 @@
 import {
   RECURSOS, RECURSOS_INICIAIS, TERRENOS, UNIDADES, TIPOS_UNIDADE, CONSTRUCOES,
   CAPITAL, BONUS_CONTINENTE_POR_REGIAO, COMBATE, SAQUE_ELIMINACAO, CONFIG_PADRAO,
-  CORES_JOGADORES, ETAPAS, SUSTENTO_GRATIS_POR_REGIAO,
+  CORES_JOGADORES, ETAPAS, SUSTENTO_GRATIS_POR_REGIAO, RECRUTAS, PONTOS, OBJETIVOS, OBJETIVO_RESERVA,
 } from './regras.js';
 
 // ---------- utilidades ----------
@@ -78,10 +78,13 @@ export function iniciarJogo(jogo, rng = Math.random) {
     const rid = minhas[Math.floor(rng() * minhas.length)];
     const reg = jogo.regioes[rid];
     reg.capital = true;
+    reg.capitalOriginal = j.id; // nunca muda: serve para o objetivo de capitais e para os pontos
     reg.construcoes.push('cidade');
     reg.unidades.infantaria += CAPITAL.unidadesIniciais;
     j.capital = rid;
   }
+
+  if (jogo.config.objetivos) sortearObjetivos(jogo, rng);
 
   jogo.fase = 'jogando';
   jogo.turno = { numero: 1, rodada: 1, jogadorIdx: 0, etapa: 'producao', inicioEm: Date.now() };
@@ -162,6 +165,29 @@ function iniciarTurnoDe(jogo, rng) {
   jogo.turno.inicioEm = Date.now();
   registrar(jogo, `▶️ Vez de ${j.nome} (rodada ${jogo.turno.rodada}).`);
   if (desertores) registrar(jogo, `⚠️ Faltou comida/ouro: ${desertores} unidade(s) de ${j.nome} desertaram.`);
+  const recrutas = alistarRecrutas(jogo, j);
+  if (recrutas) registrar(jogo, `📯 ${recrutas.qtd} recruta(s) se alistaram em ${nomeRegiao(jogo, recrutas.regiao)} para ${j.nome}.`);
+  verificarVitoria(jogo);
+}
+
+/** Quantos recrutas (infantaria grátis) o jogador recebe por turno */
+export function recrutasPorTurno(jogo, jogadorId) {
+  const n = Object.values(jogo.regioes).filter((r) => r.dono === jogadorId).length;
+  return n ? Math.max(RECRUTAS.minimo, Math.floor(n / RECRUTAS.regioesPorRecruta)) : 0;
+}
+
+// os recrutas vão para a capital; sem capital, para a cidade com mais tropas; sem cidade, para a região mais forte
+function alistarRecrutas(jogo, j) {
+  const qtd = recrutasPorTurno(jogo, j.id);
+  if (!qtd) return null;
+  const minhas = Object.entries(jogo.regioes).filter(([, r]) => r.dono === j.id);
+  const forca = ([, r]) => totalUnidades(r.unidades);
+  const destino = (j.capital && jogo.regioes[j.capital]?.dono === j.id && [j.capital, jogo.regioes[j.capital]])
+    || minhas.filter(([, r]) => r.construcoes.includes('cidade')).sort((a, b) => forca(b) - forca(a))[0]
+    || minhas.sort((a, b) => forca(b) - forca(a))[0];
+  destino[1].unidades.infantaria += qtd;
+  // recrutas recém-chegados não contam como "já se moveram"
+  return { qtd, regiao: destino[0] };
 }
 
 // ---------- consultas ----------
@@ -245,6 +271,8 @@ function passarVez(jogo, rng) {
     if (idx === 0) jogo.turno.rodada++;
     if (jogo.jogadores[idx].vivo) break;
   }
+  const limite = jogo.config.limiteRodadas;
+  if (limite && jogo.turno.rodada > limite) { encerrarPorPontos(jogo); return; }
   jogo.turno.jogadorIdx = idx;
   jogo.turno.numero++;
   iniciarTurnoDe(jogo, rng);
@@ -362,7 +390,19 @@ function verificarEliminacao(jogo, perdedor, vencedor) {
     vencedor.recursos[k] += saque;
     perdedor.recursos[k] = 0;
   }
+  perdedor.eliminadoPor = vencedor.id;
   registrar(jogo, `💀 ${perdedor.nome} foi eliminado por ${vencedor.nome}, que saqueou seus recursos.`);
+  alvoSaiuDoJogo(jogo, perdedor, vencedor.id);
+}
+
+// quem tinha como objetivo eliminar alguém que saiu do jogo por outra mão recebe o objetivo reserva
+function alvoSaiuDoJogo(jogo, alvo, eliminadorId) {
+  for (const j of jogo.jogadores) {
+    if (j.objetivo?.tipo !== 'eliminar' || j.objetivo.alvo !== alvo.id || j.id === eliminadorId) continue;
+    const total = jogo._mapa.regioes.length;
+    j.objetivo = { ...OBJETIVO_RESERVA, quantidade: Math.max(OBJETIVO_RESERVA.quantidade, Math.ceil((total / jogo.jogadores.length) * 1.6)), substituiu: true };
+    registrar(jogo, `🎯 O objetivo de ${j.nome} mudou (o alvo saiu do jogo).`);
+  }
 }
 
 export function desistir(jogo, jogadorId, rng = Math.random) {
@@ -372,6 +412,7 @@ export function desistir(jogo, jogadorId, rng = Math.random) {
   // as regiões viram "neutras" — ficam com o próprio jogador, mas inativo
   j.vivo = false;
   registrar(jogo, `🏳️ ${j.nome} desistiu.`);
+  alvoSaiuDoJogo(jogo, j, null);
   const eraVez = jogadorDaVez(jogo).id === jogadorId;
   verificarVitoria(jogo);
   if (eraVez) passarVez(jogo, rng);
@@ -381,22 +422,153 @@ function verificarVitoria(jogo) {
   if (jogo.fase !== 'jogando') return;
   const vivos = jogo.jogadores.filter((j) => j.vivo);
   const total = jogo._mapa.regioes.length;
-  let vencedor = vivos.length === 1 ? vivos[0] : null;
-  if (!vencedor) {
-    for (const j of vivos) {
-      const n = Object.values(jogo.regioes).filter((r) => r.dono === j.id).length;
-      if (n / total >= jogo.config.vitoriaPct) { vencedor = j; break; }
+  if (vivos.length === 1) return declararVencedor(jogo, vivos[0], 'Último império de pé');
+  // quem está na vez é checado primeiro
+  const daVez = jogadorDaVez(jogo);
+  const ordem = [daVez, ...vivos.filter((j) => j !== daVez)].filter((j) => j.vivo);
+  for (const j of ordem) {
+    if (j.objetivo && progressoObjetivo(jogo, j.id).cumprido) return declararVencedor(jogo, j, `Cumpriu o objetivo: ${descreverObjetivo(jogo, j.objetivo)}`);
+  }
+  for (const j of ordem) {
+    const n = Object.values(jogo.regioes).filter((r) => r.dono === j.id).length;
+    if (n / total >= metaDominacao(jogo)) return declararVencedor(jogo, j, `Dominou ${Math.round(metaDominacao(jogo) * 100)}% do mundo`);
+  }
+}
+
+/** Fração do mapa para vencer por dominação (maior com poucos jogadores, que já começam com muitas terras) */
+export function metaDominacao(jogo) {
+  const n = jogo.jogadores.length;
+  return Math.max(jogo.config.vitoriaPct, Math.min(0.9, 1 / n + 0.3));
+}
+
+function declararVencedor(jogo, j, motivo) {
+  jogo.fase = 'fim';
+  jogo.vencedor = j.id;
+  jogo.motivo = motivo;
+  registrar(jogo, `🏆 ${j.nome} venceu a partida! ${motivo}.`);
+}
+
+function encerrarPorPontos(jogo) {
+  const ranking = jogo.jogadores.filter((j) => j.vivo)
+    .map((j) => ({ j, p: pontuacao(jogo, j.id).total }))
+    .sort((a, b) => b.p - a.p);
+  registrar(jogo, `⌛ Fim das ${jogo.config.limiteRodadas} rodadas!`);
+  declararVencedor(jogo, ranking[0].j, `Mais pontos ao fim de ${jogo.config.limiteRodadas} rodadas (${ranking[0].p})`);
+}
+
+// ---------- pontuação ----------
+export function pontuacao(jogo, jogadorId) {
+  const minhas = Object.values(jogo.regioes).filter((r) => r.dono === jogadorId);
+  const p = {
+    regioes: minhas.length * PONTOS.regiao,
+    cidades: minhas.filter((r) => r.construcoes.includes('cidade')).length * PONTOS.cidade,
+    capitais: minhas.filter((r) => r.capitalOriginal).length * PONTOS.capitalOriginal,
+    continentes: continentesDominados(jogo, jogadorId).length * PONTOS.continente,
+    objetivo: 0,
+  };
+  const j = jogadorPorId(jogo, jogadorId);
+  if (j?.objetivo) p.objetivo = Math.floor(progressoObjetivo(jogo, jogadorId).pct * PONTOS.objetivoPct);
+  p.total = p.regioes + p.cidades + p.capitais + p.continentes + p.objetivo;
+  return p;
+}
+
+// ---------- objetivos ----------
+function sortearObjetivos(jogo, rng) {
+  const n = jogo.jogadores.length;
+  const total = jogo._mapa.regioes.length;
+  const inicial = total / n; // regiões com que cada um começa
+  const dominacao = Math.ceil(metaDominacao(jogo) * total);
+  // objetivos de regiões crescem quando há poucos jogadores (cada um começa com mais terras)
+  const ajustar = (o) => {
+    if (o.tipo !== 'regioes') return o;
+    const fator = o.minTropas ? 1.35 : 1.6;
+    return { ...o, quantidade: Math.max(o.quantidade, Math.ceil(inicial * fator)) };
+  };
+  const gerais = embaralhar(OBJETIVOS
+    .filter((o) => !o.minJogadores || n >= o.minJogadores)
+    .map(ajustar)
+    .filter((o) => o.tipo !== 'regioes' || o.quantidade < dominacao), rng); // não pode ser mais difícil que a dominação
+  const alvosUsados = new Set();
+  for (const j of jogo.jogadores) {
+    // monte de cartas: objetivos gerais + "eliminar" cada adversário (ainda não sorteado como alvo)
+    const eliminar = jogo.jogadores.filter((o) => o.id !== j.id && !alvosUsados.has(o.id))
+      .map((o) => ({ id: `eliminar-${o.id}`, tipo: 'eliminar', alvo: o.id }));
+    const monte = [...gerais, ...eliminar];
+    const carta = monte[Math.floor(rng() * monte.length)];
+    if (carta.tipo === 'eliminar') alvosUsados.add(carta.alvo);
+    else gerais.splice(gerais.indexOf(carta), 1);
+    j.objetivo = { ...carta };
+  }
+}
+
+const nomeCont = (jogo, id) => jogo._mapa.continentes.find((c) => c.id === id)?.nome ?? id;
+
+export function descreverObjetivo(jogo, o) {
+  switch (o.tipo) {
+    case 'continentes': return `Conquistar ${o.continentes.map((c) => nomeCont(jogo, c)).join(' e ')}${o.extra ? ` + ${o.extra} continente à sua escolha` : ''}`;
+    case 'regioes': return `Dominar ${o.quantidade} regiões${o.minTropas ? ` com pelo menos ${o.minTropas} tropas em cada` : ''}`;
+    case 'cidades': return `Ter ${o.quantidade} cidades (contando a capital)`;
+    case 'capitais': return `Controlar ${o.quantidade} capitais originais (a sua conta)`;
+    case 'eliminar': return `Eliminar ${jogadorPorId(jogo, o.alvo)?.nome ?? 'o adversário'}`;
+    default: return '?';
+  }
+}
+
+/** Progresso do objetivo: { texto, atual, meta, pct (0 a 1), cumprido } */
+export function progressoObjetivo(jogo, jogadorId) {
+  const j = jogadorPorId(jogo, jogadorId);
+  const o = j?.objetivo;
+  if (!o) return null;
+  const minhas = Object.values(jogo.regioes).filter((r) => r.dono === jogadorId);
+  let atual = 0, meta = 1, cumprido = false;
+  if (o.tipo === 'continentes') {
+    const mapa = jogo._mapa;
+    const dominados = new Set(continentesDominados(jogo, jogadorId).map((c) => c.id));
+    const exigidas = mapa.regioes.filter((r) => o.continentes.includes(r.continente));
+    meta = exigidas.length;
+    atual = exigidas.filter((r) => jogo.regioes[r.id]?.dono === jogadorId).length;
+    const extras = [...dominados].filter((c) => !o.continentes.includes(c)).length;
+    if (o.extra) {
+      // conta as regiões do melhor continente "extra" para mostrar o progresso
+      const outros = mapa.continentes.filter((c) => !o.continentes.includes(c.id));
+      const melhor = Math.max(...outros.map((c) => mapa.regioes.filter((r) => r.continente === c.id && jogo.regioes[r.id]?.dono === jogadorId).length / c.regioes));
+      const menor = Math.min(...outros.map((c) => c.regioes));
+      meta += menor;
+      atual += Math.min(menor, Math.round(melhor * menor));
     }
+    cumprido = o.continentes.every((c) => dominados.has(c)) && extras >= (o.extra || 0);
+  } else if (o.tipo === 'regioes') {
+    meta = o.quantidade;
+    atual = minhas.filter((r) => totalUnidades(r.unidades) >= (o.minTropas || 0)).length;
+    cumprido = atual >= meta;
+  } else if (o.tipo === 'cidades') {
+    meta = o.quantidade;
+    atual = minhas.filter((r) => r.construcoes.includes('cidade')).length;
+    cumprido = atual >= meta;
+  } else if (o.tipo === 'capitais') {
+    meta = o.quantidade;
+    atual = minhas.filter((r) => r.capitalOriginal).length;
+    cumprido = atual >= meta;
+  } else if (o.tipo === 'eliminar') {
+    const alvo = jogadorPorId(jogo, o.alvo);
+    const total = Object.keys(jogo.regioes).length;
+    const restantes = Object.values(jogo.regioes).filter((r) => r.dono === o.alvo).length;
+    meta = 1;
+    atual = alvo && !alvo.vivo && alvo.eliminadoPor === jogadorId ? 1 : 0;
+    cumprido = atual === 1;
+    return { texto: descreverObjetivo(jogo, o), atual, meta, pct: cumprido ? 1 : Math.max(0, 1 - restantes / (total / jogo.jogadores.length)) * 0.9, cumprido, detalhe: `${restantes} regiões restantes do alvo` };
   }
-  if (vencedor) {
-    jogo.fase = 'fim';
-    jogo.vencedor = vencedor.id;
-    registrar(jogo, `🏆 ${vencedor.nome} venceu a partida!`);
-  }
+  return { texto: descreverObjetivo(jogo, o), atual: Math.min(atual, meta), meta, pct: Math.min(1, atual / meta), cumprido };
 }
 
 /** Executa uma ação recebida do navegador */
 export function executarAcao(jogo, jogadorId, acao, rng = Math.random) {
+  const resultado = aplicarAcao(jogo, jogadorId, acao, rng);
+  verificarVitoria(jogo); // construir, recrutar ou mover também podem completar um objetivo
+  return resultado;
+}
+
+function aplicarAcao(jogo, jogadorId, acao, rng) {
   switch (acao?.tipo) {
     case 'construir': return construir(jogo, jogadorId, acao);
     case 'recrutar': return recrutar(jogo, jogadorId, acao);
@@ -421,8 +593,15 @@ function registrar(jogo, texto) {
   if (jogo.log.length > 200) jogo.log.splice(0, jogo.log.length - 200);
 }
 
-/** O que é enviado aos navegadores (sem o mapa, que é carregado à parte) */
-export function estadoPublico(jogo) {
+/**
+ * O que é enviado a um navegador (sem o mapa, que é carregado à parte).
+ * Os objetivos dos outros jogadores ficam escondidos até o fim da partida.
+ */
+export function estadoPublico(jogo, paraJogadorId = null) {
   const { _mapa, ...resto } = jogo;
-  return resto;
+  if (jogo.fase === 'fim') return resto;
+  return {
+    ...resto,
+    jogadores: jogo.jogadores.map((j) => (j.id === paraJogadorId ? j : { ...j, objetivo: j.objetivo ? { secreto: true } : null })),
+  };
 }
