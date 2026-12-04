@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Impérios — Estratégia online</title>
+  <meta name="theme-color" content="#0f1b2d" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚔️</text></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/estilo.css" />
+</head>
+<body>
+
+  <!-- ===================== TELA INICIAL ===================== -->
+  <section id="tela-inicio" class="tela ativa">
+    <div class="cartao-inicio">
+      <h1 class="logo">IMPÉRIOS</h1>
+      <p class="subtitulo">Conquiste o mundo. Construa sua civilização.<br />2 a 8 jogadores, direto no navegador.</p>
+
+      <label class="campo">
+        <span>Seu nome</span>
+        <input id="inp-nome" maxlength="20" placeholder="Ex.: Pestana" autocomplete="nickname" />
+      </label>
+
+      <button id="btn-criar" class="btn btn-ouro grande">Criar nova sala</button>
+
+      <div class="divisor"><span>ou entre em uma sala</span></div>
+
+      <div class="linha">
+        <input id="inp-codigo" maxlength="4" placeholder="CÓDIGO" class="codigo" autocomplete="off" />
+        <button id="btn-entrar" class="btn">Entrar</button>
+      </div>
+      <p id="erro-inicio" class="erro"></p>
+    </div>
+  </section>
+
+  <!-- ===================== SALA DE ESPERA ===================== -->
+  <section id="tela-lobby" class="tela">
+    <div class="cartao-inicio largo">
+      <p class="rotulo">Código da sala</p>
+      <div class="codigo-grande" id="lobby-codigo">----</div>
+      <button id="btn-copiar" class="btn btn-fantasma">📋 Copiar convite</button>
+
+      <h3>Jogadores <span id="lobby-qtd" class="contador"></span></h3>
+      <ul id="lobby-jogadores" class="lista-jogadores"></ul>
+
+      <div id="lobby-host" class="oculto">
+        <button id="btn-bot" class="btn btn-fantasma">🤖 Adicionar robô</button>
+        <div class="grade-config">
+          <label class="campo"><span>Vitória ao dominar</span>
+            <select id="cfg-vitoria">
+              <option value="0.5">50% do mapa</option>
+              <option value="0.6">60% do mapa</option>
+              <option value="0.75">75% do mapa</option>
+              <option value="1">100% (dominação total)</option>
+            </select>
+          </label>
+          <label class="campo"><span>Tempo por turno</span>
+            <select id="cfg-tempo">
+              <option value="60">1 minuto</option>
+              <option value="90">1min 30s</option>
+              <option value="150">2min 30s</option>
+              <option value="300">5 minutos</option>
+              <option value="0">Sem limite</option>
+            </select>
+          </label>
+        </div>
+        <button id="btn-iniciar" class="btn btn-ouro grande">Iniciar partida</button>
+      </div>
+      <p id="lobby-aguarde" class="dica oculto">Aguardando o anfitrião iniciar a partida…</p>
+      <p id="erro-lobby" class="erro"></p>
+      <button id="btn-sair-lobby" class="btn btn-fantasma pequeno">Sair da sala</button>
+    </div>
+  </section>
+
+  <!-- ===================== PARTIDA ===================== -->
+  <section id="tela-jogo" class="tela">
+    <header class="barra">
+      <div class="barra-recursos" id="recursos"></div>
+      <div class="barra-turno">
+        <div id="turno-info" class="turno-info"></div>
+        <div id="turno-tempo" class="turno-tempo"></div>
+      </div>
+      <button id="btn-avancar" class="btn btn-ouro">Avançar</button>
+    </header>
+
+    <main class="area-jogo">
+      <div class="mapa-caixa" id="mapa-caixa">
+        <svg id="mapa" xmlns="http://www.w3.org/2000/svg"></svg>
+        <div class="controles-mapa">
+          <button id="btn-zoom-mais" title="Aproximar">＋</button>
+          <button id="btn-zoom-menos" title="Afastar">－</button>
+          <button id="btn-zoom-reset" title="Ver tudo">⤢</button>
+          <button id="btn-modo" title="Alternar donos / terreno">🗺️</button>
+        </div>
+        <div id="dica-etapa" class="dica-etapa"></div>
+      </div>
+
+      <aside class="painel" id="painel">
+        <button class="alca" id="alca" aria-label="Expandir painel"></button>
+        <nav class="abas">
+          <button data-aba="regiao" class="ativa">Região</button>
+          <button data-aba="jogadores">Jogadores</button>
+          <button data-aba="log">Registro</button>
+          <button data-aba="chat">Chat <span id="chat-novo" class="bolinha oculto"></span></button>
+        </nav>
+        <div class="aba-conteudo ativa" id="aba-regiao"></div>
+        <div class="aba-conteudo" id="aba-jogadores"></div>
+        <div class="aba-conteudo" id="aba-log"></div>
+        <div class="aba-conteudo" id="aba-chat">
+          <div id="chat-msgs" class="chat-msgs"></div>
+          <form id="chat-form" class="linha">
+            <input id="chat-inp" maxlength="200" placeholder="Mensagem…" autocomplete="off" />
+            <button class="btn">Enviar</button>
+          </form>
+        </div>
+      </aside>
+    </main>
+  </section>
+
+  <!-- ===================== JANELAS (modais) ===================== -->
+  <div id="modal" class="modal oculto">
+    <div class="modal-caixa">
+      <button class="modal-fechar" id="modal-fechar" aria-label="Fechar">✕</button>
+      <div id="modal-conteudo"></div>
+    </div>
+  </div>
+
+  <div id="aviso" class="aviso"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

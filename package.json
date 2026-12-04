@@ -1,0 +1,30 @@
+{
+  "name": "imperios",
+  "version": "0.1.0",
+  "description": "Impérios — jogo de estratégia multiplayer no navegador (WAR + Civilization)",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "gerar-mapa": "node scripts/gerar-mapa.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "compression": "^1.8.2",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "polygon-clipping": "^0.15.7",
+    "socket.io-client": "^4.8.1",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
+  }
+}
