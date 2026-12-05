@@ -582,3 +582,38 @@ function mostrarFim() {
   $('#m-ver').onclick = fecharModal;
   $('#m-novo').onclick = voltarAoInicio;
 }
+
+// ---------- app instalável (PWA) ----------
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+
+const instalado = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const ehIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+let pedidoInstalacao = null;
+
+// Android / computador: o navegador avisa quando o app pode ser instalado
+addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  pedidoInstalacao = e;
+  $('#btn-instalar').classList.remove('oculto');
+});
+addEventListener('appinstalled', () => { $('#btn-instalar').classList.add('oculto'); avisar('App instalado! 🎉'); });
+
+// iPhone: não tem botão automático, então mostramos o passo a passo
+if (ehIOS && !instalado) $('#btn-instalar').classList.remove('oculto');
+
+$('#btn-instalar').onclick = async () => {
+  if (pedidoInstalacao) {
+    pedidoInstalacao.prompt();
+    await pedidoInstalacao.userChoice;
+    pedidoInstalacao = null;
+    $('#btn-instalar').classList.add('oculto');
+    return;
+  }
+  abrirModal(`<h2>📲 Instalar no iPhone</h2>
+    <p>1. Abra este site no <b>Safari</b>.</p>
+    <p>2. Toque no botão <b>Compartilhar</b> (o quadrado com a seta para cima).</p>
+    <p>3. Escolha <b>Adicionar à Tela de Início</b> e toque em <b>Adicionar</b>.</p>
+    <p class="custo">O Impérios vai aparecer como um app, com ícone próprio e em tela cheia.</p>
+    <div class="botoes-modal"><button class="btn btn-ouro" id="m-ok-ios">Entendi</button></div>`);
+  $('#m-ok-ios').onclick = fecharModal;
+};

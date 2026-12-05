@@ -62,6 +62,12 @@ imperios/
 - A comunicação é por **Socket.IO** (tempo real).
 - As partidas ficam na **memória** do servidor: se ele reiniciar, as partidas em andamento acabam.
 
+## Instalar como app (PWA)
+
+O jogo é um **PWA**: no celular, abra o site e toque em **📲 Instalar o app** (Android) ou use
+**Compartilhar → Adicionar à Tela de Início** (iPhone). Arquivos envolvidos: `public/manifest.webmanifest`,
+`public/sw.js` e `public/icones/`.
+
 ## Publicar na internet
 
 O Netlify não serve para este projeto (ele não mantém um servidor ligado). Use um serviço que roda Node.js
