@@ -15,7 +15,7 @@ Regras completas: [`docs/GDD.md`](docs/GDD.md).
    ```
    npm start
    ```
-5. Abra **http://localhost:3000** no navegador.
+5. Abra **https://jogo.pestanastudios.com.br** no navegador.
 
 **Para testar sozinho com "vários jogadores":** abra o jogo em 2 ou mais abas — cada aba é um jogador.
 Ou crie uma sala e clique em **🤖 Adicionar robô**.
