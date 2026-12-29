@@ -1,24 +1,42 @@
-# ⚔️ Impérios
+> 🎮 **Jogue agora:** https://jogo.pestanastudios.com.br
 
-Jogo de estratégia online no navegador — **WAR + Civilization** — para 2 a 8 jogadores.
-Regras completas: [`docs/GDD.md`](docs/GDD.md).
+## O que é esse jogo?
 
-## Como rodar no seu computador (passo a passo)
+**Impérios** é um jogo de estratégia por turnos, multiplayer e direto no navegador, que mistura a
+**conquista de território do WAR** com a **economia do Civilization**. Funciona no computador e no
+celular, e pode ser instalado como app (PWA), sem precisar baixar nada de loja.
 
-1. **Instale o Node.js** (versão 20 ou mais nova): https://nodejs.org → botão "LTS".
-2. **Abra esta pasta no VS Code** (Arquivo → Abrir Pasta…).
-3. Abra o terminal do VS Code (menu **Terminal → Novo Terminal**) e rode, uma vez só:
-   ```
-   npm install
-   ```
-4. Para ligar o jogo:
-   ```
-   npm start
-   ```
-5. Abra **https://jogo.pestanastudios.com.br** no navegador.
+Cada jogador começa com regiões espalhadas pelo mapa e uma capital. A cada turno você coleta
+recursos das suas terras, transforma esses recursos em exércitos e parte para a conquista.
 
-**Para testar sozinho com "vários jogadores":** abra o jogo em 2 ou mais abas — cada aba é um jogador.
-Ou crie uma sala e clique em **🤖 Adicionar robô**.
+### Destaques
+- 🌍 **Mapa-múndi real** com 84 regiões em 6 continentes, desenhado a partir das fronteiras
+  verdadeiras dos países (Natural Earth).
+- 💰 **Economia com 4 recursos** (🌾 comida, 💰 ouro, 🌲 madeira, ⛏️ ferro): cada terreno produz
+  algo diferente, e o exército precisa ser alimentado.
+- ⚔️ **3 tipos de unidade** (Infantaria, Cavalaria e Artilharia) e **combate com dados** no estilo
+  WAR, com bônus de terreno, cidades e muralhas.
+- 🏗️ **Construções**: fazendas, minas, serrarias, mercados, muralhas e cidades.
+- 🎯 **Objetivos secretos**: cada jogador recebe uma missão, como conquistar dois continentes,
+  ter 7 cidades ou eliminar um rival. Quem cumprir a sua primeiro vence.
+- ⏱️ **Partidas com limite de rodadas**: ao final, vence quem tiver mais pontos.
+- 👥 **2 a 8 jogadores online** em salas com código de 4 letras, ou contra **robôs**.
+
+### Modos de jogo
+| Modo | Mapa | Jogadores | Estilo |
+|---|---|---|---|
+| **Mundo** | 84 regiões, mapa-múndi completo | 2 a 8 | Partida completa, com economia e construções |
+| **Américas** | 28 regiões, só as Américas | 3 | Partida rápida (~7 rodadas), economia turbinada e sem construções |
+
+### Como é feito
+- **Node.js + Express + Socket.IO** para o servidor e a comunicação em tempo real.
+- **HTML, CSS e JavaScript puro** no navegador, com o mapa desenhado em SVG.
+- O **servidor manda nas regras**: ele confere cada jogada e rola os dados, então ninguém trapaceia.
+- Hospedado no **Render**, com publicação automática a cada commit.
+
+Feito por **[Pestana Studios](https://www.pestanastudios.com.br)**.
+
+_____________________________________________________________________________________________________________________
 
 **Para jogar com alguém na mesma rede Wi-Fi:** descubra o IP do seu computador
 (Windows: `ipconfig`, procure "IPv4") e a outra pessoa abre `http://SEU-IP:3000` no celular.
